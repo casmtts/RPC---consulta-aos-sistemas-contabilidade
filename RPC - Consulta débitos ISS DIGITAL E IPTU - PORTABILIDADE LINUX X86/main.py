@@ -5754,14 +5754,20 @@ class MainWindow(QMainWindow):
 
     @staticmethod
     def _precisa_revisao(item: dict) -> bool:
-        """ERRO DE CONSULTA e DOCUMENTO INVÁLIDO voltam no botão Revisar.
+        """Itens que voltam no botão Revisar.
 
-        Os demais (INDETERMINADO sem erro, VERIFICADO com campo em branco,
-        Sem débitos etc.) ficam de fora; a reconstrução de tudo é feita pela
-        Revisão completa.
+        Além de ERRO DE CONSULTA e DOCUMENTO INVÁLIDO, entram os NÃO COBRAR,
+        inclusive os "Sem débitos verificados" (que viram NÃO COBRAR no XLSX):
+        assim o analista pode confirmar se não houve verificação errônea.
         """
         status = str(item.get("Status", "")).strip().upper()
-        return status in (STATUS_ERRO_CONSULTA, "DOCUMENTO INVÁLIDO")
+        if status in (
+            STATUS_ERRO_CONSULTA, "DOCUMENTO INVÁLIDO",
+            "NÃO COBRAR", "NAO COBRAR",
+        ):
+            return True
+        descricao = _sem_acento(str(item.get("Tipo de Débito", "") or ""))
+        return descricao.startswith("sem debitos")
 
     @staticmethod
     def _pincel_em_revisao() -> QBrush:
