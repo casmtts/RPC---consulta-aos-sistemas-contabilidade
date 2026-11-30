@@ -115,13 +115,19 @@ def formatar_parcial(ws, linhas: list[dict]) -> None:
         status_antigo = str(item.get("Status", "") or "").strip().upper()
         erro = str(item.get("Erro", "") or "").strip()
 
-        chave = (
-            doc,
-            str(item.get("CIF", "") or "").strip(),
-            sem_acento(item.get("Tipo de Débito", "")),
-            str(item.get("Competência", "") or "").strip(),
-            str(item.get("Valor (R$)", "") or "").strip(),
-        )
+        tipo_norm = sem_acento(item.get("Tipo de Débito", ""))
+        cif = str(item.get("CIF", "") or "").strip()
+        competencia = str(item.get("Competência", "") or "").strip()
+        if tipo_norm.startswith("iptu"):
+            # IPTU é cobrado uma vez por ano para cada CIF. Valor e ID Dívida
+            # diferentes não caracterizam dívidas distintas: se aparecer de
+            # novo no mesmo exercício, é duplicata para conferir.
+            chave = ("iptu", doc, cif, _ano(competencia) or competencia)
+        else:
+            chave = (
+                doc, cif, tipo_norm, competencia,
+                str(item.get("Valor (R$)", "") or "").strip(),
+            )
         vistos[chave] += 1
         duplicado = vistos[chave] > 1
 
