@@ -3423,15 +3423,6 @@ class MainWindow(QMainWindow):
         self._destino_auto_parcial: Path | None = None
         self.config_worker: QThread | None = None
         self._config = QSettings("ConsultaDebitos", "ConsultaDebitos")
-        # Migração única: a cópia automática recriava na pasta compartilhada
-        # os arquivos que o usuário apagava. Desliga uma vez; depois o usuário
-        # pode voltar a ativar pela aba Ambiente, se quiser.
-        if not _config_bool(
-            self._config, "auto_compartilhamento_desativado", False
-        ):
-            self._config.setValue("auto_compartilhamento", False)
-            self._config.setValue("auto_compartilhamento_desativado", True)
-            self._config.sync()
         self.gerar_umalinha = _config_bool(
             self._config, "gerar_umalinha", True
         )
@@ -3465,18 +3456,9 @@ class MainWindow(QMainWindow):
         self._timer_token.timeout.connect(self._renovar_token_periodicamente)
         self._timer_token.start()
 
-        # Copia automaticamente os relatórios gerados para a pasta
-        # compartilhada do VirtualBox (departamento d.a). Pode ser desligado
-        # para apagar arquivos lá sem que o programa os recrie.
+        # A cópia para a pasta compartilhada é MANUAL: só acontece quando o
+        # usuário clica em "Copiar relatórios ao compartilhamento".
         self._aviso_compartilhamento = False
-        self._timer_compartilhamento = QTimer(self)
-        self._timer_compartilhamento.setInterval(5000)
-        self._timer_compartilhamento.timeout.connect(
-            self._sincronizar_compartilhamento
-        )
-        if self.campo_auto_compartilhamento.isChecked():
-            self._timer_compartilhamento.start()
-            QTimer.singleShot(1500, self._sincronizar_compartilhamento)
 
         self._log('Aplicação iniciada. Dica: pressione "ESC" 2x para parar as consultas.')
 
@@ -3484,22 +3466,6 @@ class MainWindow(QMainWindow):
         # retomada de uma consulta interrompida.
         self.botao_reabrir.setEnabled(bool(self._config.value("ultima_planilha", "")))
         self.reabrir_ultima_planilha(silent=True)
-
-    def _alternar_auto_compartilhamento(self, ativo: bool) -> None:
-        """Liga/desliga a cópia automática a cada 5 segundos."""
-        self._config.setValue("auto_compartilhamento", ativo)
-        timer = getattr(self, "_timer_compartilhamento", None)
-        if timer is not None:
-            if ativo:
-                if not timer.isActive():
-                    timer.start()
-                    self._sincronizar_compartilhamento()
-            else:
-                timer.stop()
-        self._log(
-            "Cópia automática para a compartilhada "
-            + ("ativada." if ativo else "desativada.")
-        )
 
     def _pasta_compartilhada_manual(self) -> Path | None:
         """Caminho escolhido pelo usuário, ou None para usar o automático."""
@@ -3559,9 +3525,11 @@ class MainWindow(QMainWindow):
         self._log("Pasta dos relatórios: detecção automática reativada.")
 
     def _sincronizar_compartilhamento(self, manual: bool = False) -> None:
-        """Copia os relatórios para a pasta escolhida ou a compartilhada."""
-        if not manual and not self.campo_auto_compartilhamento.isChecked():
-            return
+        """Copia os relatórios para a pasta escolhida ou a compartilhada.
+
+        Chamada somente pelo botão manual / pela escolha de pasta: não há
+        mais cópia automática nem timer de 5 segundos.
+        """
         destino_manual = self._pasta_compartilhada_manual()
         copias, erro = sincronizar_relatorios(
             _pasta_relatorios(), destino_manual
@@ -4588,23 +4556,6 @@ class MainWindow(QMainWindow):
                       self.botao_atualizar_cookies):
             linha_brave.addWidget(botao)
         ambiente_layout.addLayout(linha_brave)
-
-        self.campo_auto_compartilhamento = QCheckBox(
-            "Copiar automaticamente para a pasta compartilhada"
-        )
-        self.campo_auto_compartilhamento.setChecked(
-            _config_bool(self._config, "auto_compartilhamento", False)
-        )
-        self.campo_auto_compartilhamento.setToolTip(
-            "Desligado por padrão. Se ligar, os relatórios são copiados a cada "
-            "5 segundos e os arquivos que você apagar da pasta compartilhada "
-            "voltam a ser recriados. Os botões abaixo continuam copiando "
-            "manualmente quando você quiser."
-        )
-        self.campo_auto_compartilhamento.toggled.connect(
-            self._alternar_auto_compartilhamento
-        )
-        ambiente_layout.addWidget(self.campo_auto_compartilhamento)
 
         # Se a pasta compartilhada automática não for encontrada (ou não der
         # para gravar nela), o usuário pode informar outro diretório aqui.

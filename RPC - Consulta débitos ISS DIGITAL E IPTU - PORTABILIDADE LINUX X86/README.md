@@ -20,30 +20,19 @@ O instalador cria `.venv-linux` e instala o Chromium do Playwright em
 
 ## Pasta compartilhada `departamento d.a` (VirtualBox)
 
-Os relatórios gerados em `relatorios/` são copiados **automaticamente** para a
-pasta compartilhada do host, separados por departamento:
-
-```
-departamento d.a/
-├── Contabilidade/   (OBSERVAÇÃO em 1 linha e saída clássica)
-└── Tributação/      (VERIFICACAO_PAGOS / DETALHE_PAGOS / VERIFICACAO_CIFS / DETALHE_CIFS)
-```
+Os relatórios gerados em `relatorios/` **não são copiados automaticamente**.
+Para enviá-los ao host, use o botão **Copiar relatórios ao compartilhamento**
+na aba **Ambiente**. A cópia é manual: arquivos novos ou alterados são copiados
+para a raiz da pasta compartilhada; `.json` de progresso e bloqueios `~$...`
+são ignorados. Se o compartilhamento não estiver montado, a pasta local
+`departamento d.a/` é usada como fallback, para nada se perder.
 
 No VirtualBox, compartilhe a pasta do host com o nome `departamento d.a`. O
 programa localiza sozinho o ponto de montagem (`/media/sf_departamento d.a`,
-`/mnt/...` etc.), cria as subpastas e copia somente arquivos novos ou alterados
-(a cada 5 segundos). Arquivos `.json` de progresso e bloqueios `~$...` não são
-copiados. Se o compartilhamento não estiver montado, a pasta local
-`departamento d.a/` é usada como fallback, para nada se perder.
-
-Para usar outro caminho, ajuste `PASTA_COMPARTILHADA` em `config.py` ou defina
-a variável de ambiente de mesmo nome. Na aba **Ambiente**, o botão
-**Copiar relatórios ao compartilhamento** força a cópia na hora.
-
-Se a pasta automática falhar (não encontrada ou sem permissão), use
-**Escolher pasta…** na aba **Ambiente** para informar outro diretório: o
-caminho fica salvo e passa a ser usado tanto na cópia automática quanto na
-manual. **Usar automática** volta à detecção do VirtualBox.
+`/mnt/...` etc.). Para usar outro caminho, ajuste `PASTA_COMPARTILHADA` em
+`config.py`, defina a variável de ambiente de mesmo nome ou use
+**Escolher pasta…** na aba **Ambiente**. **Usar automática** volta à detecção
+do VirtualBox (é só a detecção do caminho; a cópia continua manual).
 
 Se o compartilhamento estiver montado como `root:root` (sem permissão de
 escrita), rode `bash montar_compartilhamento.sh`. Ele remonta com o `uid/gid`

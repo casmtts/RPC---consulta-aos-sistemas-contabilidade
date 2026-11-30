@@ -20,11 +20,12 @@ IPTU_URL = "https://santanadoaraguaia-pa.desenvolvecidade.com.br/iptu/#/cadastro
 # ---------------------------------------------------------------------------
 # Pasta compartilhada (VirtualBox) — "departamento d.a"
 # ---------------------------------------------------------------------------
-# Os relatórios gerados em relatorios/ são copiados automaticamente para cá,
-# separados por departamento. Em geral não é preciso alterar nada: a pasta
-# do VirtualBox é localizada automaticamente (por exemplo /media/sf_departamento d.a).
-# Se ela estiver em outro caminho, informe aqui (ou na variável de ambiente
-# PASTA_COMPARTILHADA). Deixe None/vazio para usar a detecção automática.
+# Destino da cópia MANUAL dos relatórios (botão "Copiar relatórios ao
+# compartilhamento" na aba Ambiente). Em geral não é preciso alterar nada:
+# a pasta do VirtualBox é localizada automaticamente (por exemplo
+# /media/sf_DEPARTAMENTO_D.A). Se ela estiver em outro caminho, informe aqui
+# (ou na variável de ambiente PASTA_COMPARTILHADA). Deixe None/vazio para
+# usar a detecção automática do caminho.
 PASTA_COMPARTILHADA = None
 
 NOME_COMPARTILHAMENTO = "departamento d.a"
