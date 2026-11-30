@@ -46,12 +46,12 @@ ITENS_LEGENDA = (
 )
 
 CORES_LEGENDA = (
-    ("FFC6EFCE", "FF006100"),
-    ("FFFFF2CC", "FF7A6000"),
-    ("FFFFC7CE", "FF9C0006"),
-    ("FFFFEB9C", "FF9C6500"),
-    (None, None),
-    (None, None),
+    ("FFC6EFCE", "FF006100"),  # COBRÁVEL — verde
+    ("FFFFC7CE", "FF9C0006"),  # ERRO DE CONSULTA — vermelho
+    ("FFFFF2CC", "FF7A6000"),  # CLASSIFICADO — INDETERMINADO — laranja
+    ("FFFFC7CE", "FF9C0006"),  # NÃO COBRAR — vermelho
+    ("FFFFEB9C", "FF9C6500"),  # DUPLICADO — CONFERIR — amarelo
+    (None, None),              # valor em reais
 )
 
 # Palavras que identificam as cores usadas na legenda (seção 7 do aviso).
@@ -119,11 +119,11 @@ TEXTO_AVISO = (
     "para finalidade diversa da aqui descrita.",
     "",
     "7. LEGENDA DAS CORES E DAS DUPLICATAS — Verde: débito classificado como "
-    "COBRÁVEL; laranja: CLASSIFICADO — INDETERMINADO; vermelho: NÃO COBRAR "
-    "(pagamento ou encerramento informado); roxo na linha inteira: débito "
-    "repetido na listagem, com status 'DUPLICADO — CONFERIR' e linha amarela; o MOTIVO diz "
-    "'Débito aparenta ser duplicado'. Débitos duplicados devem ser conferidos e desconsiderados nas "
-    "repetições antes de qualquer cobrança.",
+    "COBRÁVEL; laranja: CLASSIFICADO — INDETERMINADO (sem confirmação); "
+    "vermelho: NÃO COBRAR ou ERRO DE CONSULTA; amarelo na linha inteira: "
+    "débito repetido na listagem, com status 'DUPLICADO — CONFERIR'. O MOTIVO "
+    "diz 'Débito aparenta ser duplicado'. Débitos duplicados devem ser "
+    "conferidos e desconsiderados nas repetições antes de qualquer cobrança.",
 )
 
 

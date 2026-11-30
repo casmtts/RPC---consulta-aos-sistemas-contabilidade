@@ -13,7 +13,9 @@ import re
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from regras_debito import STATUS_ERRO_CONSULTA, sem_acento
+from regras_debito import (
+    STATUS_CONFIRMADOS, STATUS_ERRO_CONSULTA, sem_acento,
+)
 from verificar_pagos import chave_competencia, classificar_situacao
 
 VERDE = ("FFC6EFCE", "FF006100")
@@ -139,12 +141,18 @@ def formatar_parcial(ws, linhas: list[dict]) -> None:
                     valor, vencimento,
                 )
             else:
-                chave = ("iptu", doc, cif, ano_exercicio)
+                chave = ("iptu", doc, _digitos(cif), ano_exercicio)
         else:
-            chave = (
-                doc, cif, tipo_norm, competencia,
-                str(item.get("Valor (R$)", "") or "").strip(),
-            )
+            id_divida = str(item.get("ID Dívida", "") or "").strip()
+            if id_divida and id_divida != "-":
+                # ID Dívida é a chave segura: débitos com IDs diferentes são
+                # dívidas distintas, mesmo com tipo/valor/competência iguais.
+                chave = ("id", doc, id_divida)
+            else:
+                chave = (
+                    "campos", doc, _digitos(cif), tipo_norm, competencia, valor,
+                    str(item.get("Vencimento", "") or "").strip(),
+                )
         vistos[chave] += 1
         duplicado = vistos[chave] > 1
 
@@ -183,11 +191,12 @@ def formatar_parcial(ws, linhas: list[dict]) -> None:
                     "como não cobrável."
                 )
             cor = VERMELHO
-        elif cobravel == "SIM":
-            # Débito em aberto confirmado no site, com valor devido e SEM
-            # comprovante de pagamento. Não exigir sequência de IPTU nem
-            # classificação verde anterior: o que mata a cobrança é haver
-            # prova de pagamento/encerramento, tratada no ramo acima.
+        elif cobravel == "SIM" and (
+            not status_antigo or status_antigo in STATUS_CONFIRMADOS
+        ):
+            # Só vira COBRÁVEL se a classificação anterior era confirmada.
+            # Um débito do snapshot legado (CLASSIFICADO — INDETERMINADO),
+            # duplicado ou com erro NUNCA pode ser promovido aqui.
             status = "COBRÁVEL"
             motivo = (
                 "Débito em aberto confirmado no site; sem pagamento "

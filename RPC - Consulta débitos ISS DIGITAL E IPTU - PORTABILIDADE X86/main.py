@@ -855,25 +855,48 @@ def gravar_planilha(caminho: str, linhas: list[dict]) -> Path:
         # destacadas. Aplica-se a TODO XLSX gerado (inclusive os arquivos com
         # data/hora), para que a conclusão da consulta não perca a formatação
         # que antes só aparecia no relatório parcial.
+        from formatar_parcial import formatar_parcial
         try:
-            from formatar_parcial import formatar_parcial
             formatar_parcial(ws, linhas)
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            # Nunca gravar um XLSX sem classificação: avisar e abortar.
+            raise RuntimeError(
+                f"Não foi possível classificar o relatório: {exc}"
+            ) from exc
         adicionar_aviso(wb)
         wb.save(caminho)
     else:
+        # CSV usa a MESMA regra de classificação do XLSX, para que as duas
+        # saídas não tragam decisões diferentes para a mesma dívida.
+        from openpyxl import Workbook
+        from formatar_parcial import formatar_parcial
+        wb_class = Workbook()
+        ws_class = wb_class.active
+        ws_class.append(COLUNAS_SAIDA)
+        for linha in linhas:
+            ws_class.append([linha.get(coluna, "") for coluna in COLUNAS_SAIDA])
+        formatar_parcial(ws_class, linhas)
+        col_status = COLUNAS_SAIDA.index("Status") + 1
+        col_motivo = ws_class.max_column
+        classificadas = [
+            dict(
+                linha,
+                Status=ws_class.cell(row=i, column=col_status).value,
+                MOTIVO=ws_class.cell(row=i, column=col_motivo).value,
+            )
+            for i, linha in enumerate(linhas, start=2)
+        ]
         with caminho.open("w", encoding="utf-8-sig", newline="") as arquivo:
             escritor = csv.DictWriter(
                 arquivo,
-                fieldnames=COLUNAS_SAIDA + ["AVISO"],
+                fieldnames=COLUNAS_SAIDA + ["MOTIVO", "AVISO"],
                 delimiter=SEPARADOR_CSV,
                 extrasaction="ignore",
             )
             escritor.writeheader()
             # Normaliza o valor para exatamente 2 casas, com vírgula decimal.
             linhas_csv = []
-            for linha in linhas:
+            for linha in classificadas:
                 copia = dict(linha)
                 # CSV não tem aba AVISO: o aviso acompanha cada linha.
                 copia["AVISO"] = (
@@ -1442,7 +1465,7 @@ def _normalizar_situacao(pagina, situacoes: tuple[str, ...] | None = None) -> No
     # painel depois de cada clique e os nós antigos ficam soltos no DOM.
     normalizar = """(ativos) => {
         const campos = () => Array.from(
-            document.querySelectorAll('input[name="situacaoDebito"]')
+            document.querySelectorAll('input[name$="situacaoDebito"]')
         );
         for (let volta = 0; volta < 3; volta++) {
             let mudou = false;
@@ -1574,9 +1597,18 @@ def _verificar_pesquisa(pagina, documento: str, seletor_documento: str,
     if not incluir_pagos:
         try:
             situacoes = pagina.eval_on_selector_all(
-                'input[name="situacaoDebito"]:checked',
+                'input[name$="situacaoDebito"]:checked',
                 "els => els.map(e => e.value).filter(v => v)",
             )
+            # Sem DÉBITO marcado, a tabela volta vazia e o programa poderia
+            # afirmar "sem débitos" falsamente.
+            if not any(
+                _sem_acento(situacao) == "debito" for situacao in situacoes
+            ):
+                raise ConsultaNaoVerificada(
+                    "O filtro DÉBITO não está marcado no site — não é seguro "
+                    "afirmar que não há débitos."
+                )
             # O PrimeFaces pode restaurar na resposta os filtros antigos da
             # sessão (DIVIDA_ATIVA / AJUIZADO). Isso não invalida os débitos
             # encontrados. Só rejeitamos situações claramente pagas/encerradas,
@@ -1999,6 +2031,8 @@ def consultar_debito(
                 if _tentativa == 0:
                     try:
                         novos_cookies = buscar_cookies_no_brave()
+                        if sem_confirmacao is not None:
+                            sem_confirmacao.clear()
                         return _executar_com_playwright(
                             consultar_debito, cpf, nome,
                             novos_cookies["__Secure-DA"], timeout, tipo,
@@ -2021,6 +2055,8 @@ def consultar_debito(
                 # Sem tabela e sem mensagem: pode ter sido apenas lentidão do
                 # AJAX. Repete uma vez em uma página nova antes de desistir.
                 if _tentativa == 0:
+                    if sem_confirmacao is not None:
+                        sem_confirmacao.clear()
                     return _executar_com_playwright(
                         consultar_debito, cpf, nome, cookie_value, timeout,
                         tipo, cookie_sessao, _tentativa=1,
@@ -2050,6 +2086,8 @@ def consultar_debito(
         if _tentativa == 0:
             try:
                 novos_cookies = buscar_cookies_no_brave()
+                if sem_confirmacao is not None:
+                    sem_confirmacao.clear()
                 return _executar_com_playwright(
                     consultar_debito, cpf, nome,
                     novos_cookies["__Secure-DA"], timeout, tipo,
@@ -2071,6 +2109,8 @@ def consultar_debito(
     # Resultado vazio pode ser condição de corrida do JSF. Refazer a consulta
     # numa sessão nova antes de aceitar que o CPF não tem débitos.
     if not debitos and _tentativa == 0:
+        if sem_confirmacao is not None:
+            sem_confirmacao.clear()
         return _executar_com_playwright(
             consultar_debito, cpf, nome, cookie_value, timeout, tipo,
             cookie_sessao, _tentativa=1, deve_parar=deve_parar,
@@ -2116,6 +2156,8 @@ def consultar_com_plano_b(
             raise ConsultaInterrompida() from exc
         # Plano B: cookies renovados + modalidade contrária à que falhou.
         jwt, sessao = _renovar_token(cookie_value, cookie_sessao)
+        if sem_confirmacao is not None:
+            sem_confirmacao.clear()
         return consultar_debito(
             cpf, nome, jwt, timeout, tipo, sessao,
             _tentativa=1, deve_parar=deve_parar,
@@ -3440,6 +3482,9 @@ class MainWindow(QMainWindow):
         # Revisão em paralelo: worker e resultados isolados até a mesclagem.
         self.worker_revisao: ConsultaWorker | None = None
         self.resultados_revisao: list[dict] = []
+        # Documentos concluídos na revisão paralela, mesmo sem débitos novos:
+        # necessário para remover dívida paga quando a revisão não retorna linhas.
+        self._documentos_revisados_paralelos: set[str] = set()
         self._total_revisao = 0
         self._revisao_paralela_ativa = False
         self._documentos_em_revisao: set[str] = set()
@@ -5745,6 +5790,7 @@ class MainWindow(QMainWindow):
         """Revisa pendências em outro worker enquanto a consulta principal roda."""
         if self.worker_revisao is not None and self.worker_revisao.isRunning():
             return
+        self._documentos_revisados_paralelos.clear()
         if documentos is None:
             documentos = self._documentos_pendentes()
         if not documentos:
@@ -5773,6 +5819,7 @@ class MainWindow(QMainWindow):
                     self.resultados_revisao = list(
                         progresso_rev.get("resultados") or []
                     )
+                    self._documentos_revisados_paralelos = set(ja_revisados)
                     documentos = documentos - ja_revisados
                     self._log(
                         "Revisão paralela retomada: "
@@ -5846,6 +5893,7 @@ class MainWindow(QMainWindow):
 
     def _ao_documento_revisado_paralelo(self, documento: str, novos: list[dict]) -> None:
         """Guarda a revisão paralela à parte e salva seu progresso."""
+        self._documentos_revisados_paralelos.add(str(documento).strip())
         self.resultados_revisao.extend(novos)
         self._salvar_progresso_revisao()
 
@@ -5859,7 +5907,7 @@ class MainWindow(QMainWindow):
             str(r.get("CPF", "")).strip()
             for r in self.resultados_revisao
             if str(r.get("CPF", "")).strip()
-        }
+        } | {d for d in self._documentos_revisados_paralelos if d}
         salvar_progresso(
             arquivo, len(feitos), self._total_revisao, self.resultados_revisao,
             em_andamento=True, indice_atual=len(feitos),
@@ -5893,7 +5941,7 @@ class MainWindow(QMainWindow):
 
     def _mesclar_revisao_paralela(self) -> None:
         """Aplica ao resultado final o que foi revisado em paralelo."""
-        if not self.resultados_revisao:
+        if not self.resultados_revisao and not self._documentos_revisados_paralelos:
             self._atualizar_botao_revisar()
             return
         if self.worker is not None and self.worker.isRunning():
@@ -5902,7 +5950,7 @@ class MainWindow(QMainWindow):
             str(item.get("CPF", "")).strip()
             for item in self.resultados_revisao
             if str(item.get("CPF", "")).strip()
-        }
+        } | {d for d in self._documentos_revisados_paralelos if d}
         for documento in documentos:
             for linha in range(self.tabela_resultados.rowCount() - 1, -1, -1):
                 celula = self.tabela_resultados.item(
@@ -5918,6 +5966,7 @@ class MainWindow(QMainWindow):
             self._ao_item(item)
         total = len(self.resultados_revisao)
         self.resultados_revisao = []
+        self._documentos_revisados_paralelos.clear()
         # Reordena pela planilha e reconstrói a tabela na ordem correta.
         self.resultados = _ordenar_resultados(self.resultados)
         self.tabela_resultados.setRowCount(0)
