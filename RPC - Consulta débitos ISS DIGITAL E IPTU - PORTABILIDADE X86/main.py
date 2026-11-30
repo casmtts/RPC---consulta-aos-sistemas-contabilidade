@@ -609,9 +609,11 @@ def _ordenar_resultados_por_linha(resultados: list[dict]) -> list[dict]:
 
     def chave(item: dict) -> tuple:
         ano, mes = _chave_ordem_competencia(item)
+        # Sem índice conhecido, o item vai para o fim — nunca para o topo.
+        sem_linha = 10 ** 9
         return (
-            primeira_linha.get(documento(item), 0),
-            int(item.get("_indice") or 0),
+            primeira_linha.get(documento(item), sem_linha),
+            int(item.get("_indice") or sem_linha),
             -ano,
             -mes,
             str(item.get("CPF", "") or ""),
