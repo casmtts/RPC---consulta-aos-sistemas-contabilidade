@@ -99,8 +99,14 @@ def _descriptografar(valor: bytes, chave: bytes) -> str:
     claro = dec.update(corpo) + dec.finalize()
     if not claro:
         return ""
-    # Remove o padding PKCS#7 (1 a 16 bytes).
-    return claro[:-claro[-1]].decode("utf-8", errors="replace")
+    # Valida o padding PKCS#7: sem isso, um byte 0 ou dados corrompidos
+    # geram cookies inválidos e falhas de sessão silenciosas.
+    padding = claro[-1]
+    if not 1 <= padding <= 16 or padding > len(claro):
+        return ""
+    if any(byte != padding for byte in claro[-padding:]):
+        return ""
+    return claro[:-padding].decode("utf-8", errors="replace")
 
 
 def _ler_cookies(caminho_db: Path, chave: bytes) -> dict[str, str]:
@@ -131,24 +137,21 @@ def _ler_cookies(caminho_db: Path, chave: bytes) -> dict[str, str]:
         if valor_texto or valor_criptografado:
             encontrados[nome] = (valor_texto, valor_criptografado or b"")
 
-    faltando = [nome for nome in _NOMES if not encontrados.get(nome)]
-    if faltando:
-        raise RuntimeError(
-            f"Cookie(s) nao encontrado(s): {', '.join(faltando)}. "
-            "Verifique se a aba do sistema esta aberta e logada."
-        )
-
+    # O JSESSIONID é criado pelo site ao abrir a home: exigir os dois
+    # cookies rejeitava sessão válida com apenas o JWT.
     resultado: dict[str, str] = {}
     for nome in _NOMES:
-        valor_texto, valor_criptografado = encontrados[nome]
+        valor_texto, valor_criptografado = encontrados.get(nome, ("", b""))
         valor = valor_texto.strip() if valor_texto else ""
         if not valor:
             valor = _descriptografar(valor_criptografado, chave)
-        if not valor:
-            raise RuntimeError(f"Nao foi possivel descriptografar o cookie {nome}.")
-        resultado[nome] = valor
-
-    # Validacao minima: o JWT deve comecar com 'eyJ' e ter 3 partes.
+        if valor:
+            resultado[nome] = valor
+    if "__Secure-DA" not in resultado:
+        raise RuntimeError(
+            "Cookie __Secure-DA nao encontrado. "
+            "Verifique se a aba do sistema esta aberta e logada."
+        )
     jwt = resultado["__Secure-DA"]
     if not jwt.startswith("eyJ") or jwt.count(".") != 2:
         raise RuntimeError("Cookie __Secure-DA nao e um token de sessao valido.")

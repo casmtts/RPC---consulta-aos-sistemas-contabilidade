@@ -471,6 +471,10 @@ def salvar_progresso(caminho: Path, processados: int, total: int,
 
     global _ULTIMO_SALVAMENTO_PROGRESSO
     agora = time.monotonic()
+    # A mudança para "em andamento" nunca pode ser sufocada pelo intervalo:
+    # sem ela, uma interrupção no meio da consulta não refaz o último registro.
+    if em_andamento:
+        forcado = True
     if (
         not forcado
         and agora - _ULTIMO_SALVAMENTO_PROGRESSO < INTERVALO_SALVAMENTO_PROGRESSO
@@ -502,8 +506,12 @@ def salvar_progresso(caminho: Path, processados: int, total: int,
         except OSError:
             pass
         os.replace(temporario, caminho)
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        import sys
+        print(
+            f"[progresso] Não foi possível gravar {caminho}: {exc}",
+            file=sys.stderr,
+        )
 
 
 def ler_progresso(caminho: Path) -> dict | None:
@@ -1346,18 +1354,13 @@ def _tipo_e_campo_documento(documento: str, tipo: str = "") -> tuple[str, str]:
     if len(digitos) == 14:
         return "JURIDICA", "#documentoContribuinteCnpj"
 
-    mapa = {
-        "FISICA": ("FISICA", "#documentoContribuinteCpf"),
-        "FISICO": ("FISICA", "#documentoContribuinteCpf"),
-        "CPF": ("FISICA", "#documentoContribuinteCpf"),
-        "JURIDICA": ("JURIDICA", "#documentoContribuinteCnpj"),
-        "JURIDICO": ("JURIDICA", "#documentoContribuinteCnpj"),
-        "CNPJ": ("JURIDICA", "#documentoContribuinteCnpj"),
-    }
-    if tipo_norm in mapa:
-        return mapa[tipo_norm]
-    # CIF/inscrição imobiliária são numéricos curtos (ex.: 3225). Não são
-    # CPF/CNPJ malformados: consultar como IMÓVEL evita erro desnecessário.
+    # A coluna de tipo diz explicitamente CPF/CNPJ: nunca aceitar CIF aqui.
+    if tipo_norm:
+        raise ConsultaNaoVerificada(
+            f"Documento com {len(digitos)} dígito(s) não é CPF (11) nem "
+            "CNPJ (14) — consulta não executada."
+        )
+    # Sem tipo declarado, um código curto é CIF/inscrição imobiliária.
     if digitos and len(digitos) < 11:
         return "IMOVEL", "#documentoContribuinteCif"
     raise ConsultaNaoVerificada(
@@ -2354,10 +2357,10 @@ class ConsultaWorker(QThread):
         )
 
     def _sessao_utilizavel(self) -> bool:
-        """Só vale CDP ativo ou JWT + JSESSIONID (contribuinte selecionado)."""
+        """CDP ativo ou JWT; o JSESSIONID é criado pelo site ao abrir a home."""
         if _cdp_ativo():
             return True
-        return bool(self.cookie and self.cookie_sessao)
+        return bool(self.cookie)
 
     def _registrar_erro_consulta(self) -> bool:
         """Conta erros da rodada; 9 interrompem para não gerar falhas em massa."""
@@ -2428,10 +2431,8 @@ class ConsultaWorker(QThread):
         total = len(self.registros)
         ok = erros = processados = ultimo_indice = 0
 
-        # O site exige um JSESSIONID com contribuinte já selecionado no
-        # servidor. Apenas o JWT faz o BASE_URL redirecionar para a home e
-        # TODAS as consultas falham (com 3 tentativas cada). Encerrar antes
-        # do loop evita horas de progresso parado e não altera o relatório.
+        # Sem o JWT não há sessão autenticada. O JSESSIONID é criado pelo site
+        # ao abrir a home, então sua ausência não impede a consulta.
         if not self._sessao_utilizavel():
             aviso = (
                 "Sem sessão válida: o Brave precisa estar com depuração na "
@@ -2608,6 +2609,7 @@ class ConsultaWorker(QThread):
                                 SITUACOES_VERIFICACAO_ESSENCIAIS
                                 if self.incluir_pagos else None
                             ),
+                            incluir_pagos=self.incluir_pagos,
                         )
                 else:
                     # 404 e a página de erro do site (ex.: código 13429)
@@ -3969,11 +3971,28 @@ class MainWindow(QMainWindow):
                 return ""
             return str(registro.get(cabecalho[indice], "") or "").strip()
 
+        def valor_exato(registro: dict, nome: str) -> str:
+            alvo = _sem_acento(nome).strip()
+            for cabecalho_coluna in cabecalho:
+                if _sem_acento(cabecalho_coluna).strip() == alvo:
+                    return str(registro.get(cabecalho_coluna, "") or "").strip()
+            return ""
+
         itens: list[dict] = []
         for posicao, registro in enumerate(registros, start=1):
             status = str(registro.get(cabecalho[col_status], "") or "").strip()
             if not status:
                 continue
+            # A verificação de pagos pode ter descartado a dívida depois que
+            # o Status foi gravado: respeitar COBRÁVEL? na importação.
+            cobravel = (
+                valor_exato(registro, "cobrável?")
+                or valor_exato(registro, "cobravel?")
+            ).strip().upper()
+            if cobravel == "NÃO":
+                status = "NÃO COBRAR"
+            elif cobravel in ("NÃO CONFIRMADO", "NÃO VERIFICADO"):
+                status = STATUS_PENDENTE
             itens.append({
                 "Nome": valor(registro, "nome"),
                 "CPF": valor(registro, "cpf") or valor(registro, "cnpj"),
@@ -3985,7 +4004,10 @@ class MainWindow(QMainWindow):
                 "ID Dívida": valor(registro, "id divida"),
                 "Vencimento": valor(registro, "vencimento"),
                 "Erro": valor(registro, "erro"),
-                "Situação (site)": valor(registro, "situacao"),
+                "Situação (site)": (
+                    valor_exato(registro, "situação (site)")
+                    or valor(registro, "situacao")
+                ),
                 "MOTIVO": valor(registro, "motivo"),
                 "_indice": posicao,
             })

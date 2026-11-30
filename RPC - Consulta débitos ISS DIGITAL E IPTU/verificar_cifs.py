@@ -83,6 +83,8 @@ def carregar_cifs(resultados: list[dict] | None = None,
                 return None
 
             col_cpf = coluna("cpf")
+            if col_cpf is None:
+                col_cpf = coluna("cnpj")
             col_cif = coluna("cif")
             col_nome = coluna("nome")
             col_tipo = coluna("tipo", "debito")
@@ -104,7 +106,7 @@ def carregar_cifs(resultados: list[dict] | None = None,
 
     por_documento: dict[str, dict[str, dict]] = {}
     for item in linhas:
-        documento = digitos(item.get("CPF", ""))
+        documento = digitos(item.get("CPF", "") or item.get("CNPJ", ""))
         if len(documento) not in (11, 14):
             continue
         cif = re.sub(r"\D", "", str(item.get("CIF", "") or ""))
@@ -398,7 +400,13 @@ def gravar_resultado_cifs(origem: Path, destino: Path, detalhe: Path,
     for ws in wb.worksheets:
         headers = [slug(c.value) for c in ws[1]]
         col_cif = next((i + 1 for i, nome in enumerate(headers) if nome == "cif"), None)
-        col_cpf = next((i + 1 for i, nome in enumerate(headers) if "cpf" in nome), None)
+        col_cpf = next(
+            (i + 1 for i, nome in enumerate(headers) if "cpf" in nome), None
+        )
+        if col_cpf is None:
+            col_cpf = next(
+                (i + 1 for i, nome in enumerate(headers) if "cnpj" in nome), None
+            )
         if col_cif is None:
             continue
         col_real = next((i + 1 for i, nome in enumerate(headers) if "cif real" in nome), None)

@@ -509,9 +509,10 @@ def classificar_debitos(esperados: list[dict], encontrados: list[dict],
                 # ID conhecido e ausente no site: não aceitar um "parecido".
                 criterio = "ID não localizado"
         elif cif and cif not in ("-", "0"):
+            cif_norm = re.sub(r"\D", "", cif)
             por_cif = [
                 (i, c) for i, c in vagos
-                if str(c.get("cif", "") or "").strip() == cif
+                if re.sub(r"\D", "", str(c.get("cif", "") or "")) == cif_norm
             ]
             candidatos = por_cif or vagos
             criterio = "CIF + Competência" if por_cif else "Tipo + Competência"
@@ -666,7 +667,12 @@ def gravar_resultado_pagos(origem: Path, destino: Path, detalhe: Path,
                 None,
             )
 
-        col_pago = achar("pago")
+        # "Pago (R$)" é coluna monetária da planilha-base: o cabeçalho da
+        # classificação é exatamente "PAGO?".
+        col_pago = next(
+            (i for i, nome in enumerate(nomes, start=1) if nome == "pago?"),
+            None,
+        ) or achar("pago")
         col_cobravel = achar("cobravel")
         # A planilha-base já tem "Situação Guia"/"Situação CNPJ": só casa
         # o cabeçalho exato da coluna nova, para não sobrescrever dados.
@@ -893,15 +899,15 @@ class VerificarPagosWorker(QThread):
             # pagamentos feitos em dívidas que a migração não listou.
             if not mensagem:
                 ja_classificados = {
-                    str(item.get("ID Dívida", "") or "").strip()
+                    re.sub(r"\D", "", str(item.get("ID Dívida", "") or ""))
                     for item in itens
-                    if str(item.get("ID Dívida", "") or "").strip()
+                    if re.sub(r"\D", "", str(item.get("ID Dívida", "") or ""))
                 }
                 for debito in encontrados:
-                    if (
-                        str(debito.get("id_divida", "") or "").strip()
-                        in ja_classificados
-                    ):
+                    id_site = re.sub(
+                        r"\D", "", str(debito.get("id_divida", "") or "")
+                    )
+                    if id_site and id_site in ja_classificados:
                         continue
                     situacao = str(debito.get("situacao", "") or "").strip()
                     pago_valor = float(debito.get("pago", 0) or 0)

@@ -138,29 +138,23 @@ def _tipo_e_documento(documento: str, tipo: str) -> tuple[str, str]:
     tipo_norm = re.sub(r"\s+", "", _sem_acento(tipo)).upper()
 
     # A quantidade de dígitos decide o tipo (CPF=11, CNPJ=14), não o nome da
-    # coluna da planilha.
-    if tipo_norm in ("IMOVEL", "CIF"):
+    # coluna da planilha. Somente a coluna de tipo IMOVEL/CIF autoriza CIF.
+    if tipo_norm in ("IMOVEL", "IMÓVEL", "CIF"):
         return "IMOVEL", "documentoContribuinteCif"
     if len(digitos) == 11:
         return "FISICA", "documentoContribuinteCpf"
     if len(digitos) == 14:
         return "JURIDICA", "documentoContribuinteCnpj"
-    if not tipo_norm:
+    # A coluna de tipo diz explicitamente CPF/CNPJ: nunca aceitar CIF aqui.
+    if tipo_norm:
         raise ConsultaNaoVerificada(
-            "Não foi possível inferir FÍSICA/JURÍDICA do documento informado."
+            f"Documento com {len(digitos)} dígito(s) não é CPF (11) nem "
+            "CNPJ (14) — consulta não executada."
         )
-    mapa = {
-        "FISICA": ("FISICA", "documentoContribuinteCpf"),
-        "FISICO": ("FISICA", "documentoContribuinteCpf"),
-        "CPF": ("FISICA", "documentoContribuinteCpf"),
-        "JURIDICA": ("JURIDICA", "documentoContribuinteCnpj"),
-        "JURIDICO": ("JURIDICA", "documentoContribuinteCnpj"),
-        "CNPJ": ("JURIDICA", "documentoContribuinteCnpj"),
-        "IMOVEL": ("IMOVEL", "documentoContribuinteCif"),
-    }
-    if tipo_norm not in mapa:
-        raise ConsultaNaoVerificada(f"Tipo de pessoa desconhecido: {tipo!r}.")
-    return mapa[tipo_norm]
+    # Sem tipo declarado, um código curto é CIF/inscrição imobiliária.
+    if digitos and len(digitos) < 11:
+        return "IMOVEL", "documentoContribuinteCif"
+    raise ConsultaNaoVerificada("Documento inválido — consulta não executada.")
 
 
 def _extrair_tabelas(pagina_html: str, somente_debito: bool = True) -> List[dict]:
@@ -234,7 +228,7 @@ def consultar_debito_http(
     cookie_sessao: str = "",
     timeout: int = 30,
     tipo: str = "",
-    deve_parar=None, situacoes=None,
+    deve_parar=None, situacoes=None, incluir_pagos: bool = False,
 ) -> List[dict]:
     """Consulta um documento por HTTP puro (sem navegador)."""
     def verificar_parada() -> None:
@@ -291,6 +285,12 @@ def consultar_debito_http(
 
     nome_documento = campo_por_id(sufixo_documento)
     nome_ano = campo_por_id("anoInicial_input") or campo_por_nome("anoInicial_input")
+    nome_ano_final = (
+        campo_por_id("anoFinal_input") or campo_por_nome("anoFinal_input")
+    )
+    nome_mes_final = (
+        campo_por_id("mesFinal_input") or campo_por_nome("mesFinal_input")
+    )
     nome_radio = campo_por_nome("tipoPessoaContribuinte")
     nome_botao = campo_por_id("botaoAcaoPesquisar")
 
@@ -315,6 +315,12 @@ def consultar_debito_http(
     dados[nome_radio] = tipo_pessoa
     if nome_ano:
         dados[nome_ano] = str(datetime.now().year - 9)
+    # Sem o período FINAL em DEZEMBRO do ano atual, o site assume abril e
+    # deixa fora as competências de maio a dezembro (mesma regra do Playwright).
+    if nome_ano_final:
+        dados[nome_ano_final] = str(datetime.now().year)
+    if nome_mes_final:
+        dados[nome_mes_final] = "DEZEMBRO"
     for atributos, _ in campos:
         if (atributos.get("name", "").endswith("situacaoDebito")
                 and atributos.get("value") in (situacoes or SITUACOES_ATIVAS)):
@@ -370,12 +376,16 @@ def consultar_debito_http(
             "A resposta HTTP não trouxe tabela de resultados nem mensagem "
             "de 'nenhum registro' — não é seguro afirmar que não há débitos."
         )
-    debitos = _extrair_tabelas(pagina_resposta)
-    if not debitos:
+    debitos = _extrair_tabelas(
+        pagina_resposta, somente_debito=not incluir_pagos
+    )
+    if not debitos and not incluir_pagos:
         # Havia linhas, mas nenhuma era DÉBITO confirmado. Dívida ativa,
         # ajuizado, pago etc. não podem virar "sem débitos".
         raise ConsultaNaoVerificada(
             "A resposta trouxe linhas, mas nenhuma com situação DÉBITO "
             "confirmado — não é seguro afirmar que não há débitos."
         )
-    return debitos
+    # Na revisão (incluir_pagos=True), as situações encerradas voltam para o
+    # worker classificar; eliminá-las aqui impedia confirmar pagamentos.
+    return debitos or debitos_brutos
