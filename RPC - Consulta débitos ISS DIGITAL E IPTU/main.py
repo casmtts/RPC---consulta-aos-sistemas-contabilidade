@@ -1008,15 +1008,13 @@ def _config_bool(config, chave: str, padrao: bool) -> bool:
 def _competencia_resultado(
     competencia_original: str, debito: dict, modo_revisao: bool
 ) -> str:
-    """Competência exibida no resultado.
+    """Competência exibida no resultado: sempre a informada pelo site.
 
-    Na revisão de itens já consultados, usa sempre a competência da planilha
-    (data em que o débito foi gerado), pois a consulta antiga registrou a
-    referência da cobrança atual, e não o período original.
+    A planilha pode trazer a competência antiga da migração (ex.: fev/22)
+    enquanto o site informa o período atual (ex.: 6/2024). O relatório deve
+    mostrar o que o site diz; a da planilha só entra se o site não informar.
     """
-    if modo_revisao or debito.get("_pesquisa_por") != "competencia":
-        return competencia_original or debito["competencia"]
-    return debito["competencia"]
+    return str(debito.get("competencia") or "").strip() or competencia_original
 
 
 def _tipo_debito_com_migracao(tipo_site: str, registro: dict) -> str:
