@@ -588,6 +588,39 @@ def _ordenar_resultados(resultados: list[dict]) -> list[dict]:
     return sorted(resultados, key=chave)
 
 
+def _ordenar_resultados_por_linha(resultados: list[dict]) -> list[dict]:
+    """Contribuintes na ordem da planilha; débitos do mais novo ao mais velho.
+
+    Usado nos XLSX gravados: a linha 1 da planilha de entrada aparece primeiro,
+    como na prévia da aba Consulta. Os débitos de cada pessoa ficam agrupados.
+    """
+
+    def documento(item: dict) -> str:
+        return re.sub(
+            r"\D", "",
+            str(item.get("CPF", "") or item.get("CNPJ", "") or ""),
+        ) or str(item.get("Nome", "") or "").strip()
+
+    primeira_linha: dict[str, int] = {}
+    for item in resultados:
+        chave = documento(item)
+        indice = int(item.get("_indice") or 0)
+        if chave not in primeira_linha or (indice and indice < primeira_linha[chave]):
+            primeira_linha[chave] = indice
+
+    def chave(item: dict) -> tuple:
+        ano, mes = _chave_ordem_competencia(item)
+        return (
+            primeira_linha.get(documento(item), 0),
+            int(item.get("_indice") or 0),
+            -ano,
+            -mes,
+            str(item.get("CPF", "") or ""),
+        )
+
+    return sorted(resultados, key=chave)
+
+
 _DEBITOS_ANTIGOS: dict[str, list[dict]] | None = None
 _DEBITOS_ANTIGOS_CHAVE = None
 
@@ -744,7 +777,7 @@ def gravar_planilha(caminho: str, linhas: list[dict]) -> Path:
         item for item in linhas
         if len(re.sub(r"\D", "", str(item.get("CPF", "")))) != 14
     ]
-    linhas = _ordenar_resultados(linhas)
+    linhas = _ordenar_resultados_por_linha(linhas)
     caminho = Path(caminho)
     if caminho.suffix.lower() in (".xlsx", ".xlsm"):
         from openpyxl import Workbook
