@@ -118,19 +118,28 @@ def formatar_parcial(ws, linhas: list[dict]) -> None:
         tipo_norm = sem_acento(item.get("Tipo de Débito", ""))
         cif = str(item.get("CIF", "") or "").strip()
         competencia = str(item.get("Competência", "") or "").strip()
+        valor = str(item.get("Valor (R$)", "") or "").strip()
         if tipo_norm.startswith("iptu"):
             # IPTU é cobrado uma vez por ano para cada CIF. A competência da
             # planilha é fixa da migração (sempre fev/22), então o exercício
-            # real é o ano do VENCIMENTO. Ex.: mesma CIF com vencimentos
-            # 31/12/2026, 31/12/2025 e 31/07/2024 são dívidas de anos
-            # diferentes — não são duplicatas.
+            # real é o ano do VENCIMENTO.
             vencimento = str(item.get("Vencimento", "") or "")
             encontrado = re.search(r"(?:19|20)\d{2}", vencimento)
             ano_exercicio = (
                 encontrado.group(0) if encontrado
                 else (_ano(competencia) or competencia)
             )
-            chave = ("iptu", doc, cif, ano_exercicio)
+            if not cif or cif == "-":
+                # Sem CIF não há como aplicar a regra "1 por ano por CIF":
+                # nunca acusar duplicata por falta de informação. Só repetir
+                # a mesma linha (ID + valor + vencimento) conta como duplicata.
+                chave = (
+                    "iptu_sem_cif", doc,
+                    str(item.get("ID Dívida", "") or "").strip(),
+                    valor, vencimento,
+                )
+            else:
+                chave = ("iptu", doc, cif, ano_exercicio)
         else:
             chave = (
                 doc, cif, tipo_norm, competencia,
